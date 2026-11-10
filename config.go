@@ -489,20 +489,19 @@ func (icfg *internalConfig) validateOriginPatterns(rawPatterns []string) []error
 	)
 	for _, raw := range rawPatterns {
 		if raw == headers.ValueWildcard {
-			if icfg.credentialed {
-				err := &cfgerrors.IncompatibleOriginPatternError{
-					Value:  headers.ValueWildcard,
-					Reason: "wildcard",
-				}
-				errs = append(errs, err)
-				continue
-			}
 			if allowAnyOrigin {
 				continue
 			}
 			allowAnyOrigin = true
 			// We no longer need to maintain a set of allowed origins.
 			icfg.tree = origins.Tree{}
+			if icfg.credentialed {
+				err := &cfgerrors.IncompatibleOriginPatternError{
+					Value:  headers.ValueWildcard,
+					Reason: "wildcard",
+				}
+				errs = append(errs, err)
+			}
 			continue
 		}
 		pattern, err := origins.ParsePattern(raw)
@@ -761,6 +760,12 @@ func (icfg *internalConfig) validateResponseHeaders(errs []error, names []string
 	)
 	for _, name := range names {
 		if name == headers.ValueWildcard {
+			if exposeAllResHdrs {
+				continue
+			}
+			exposeAllResHdrs = true
+			// We no longer need to maintain a set of exposed headers.
+			exposedHeaders = sortedset.Set{}
 			if icfg.credentialed {
 				// Exposing response headers while also allowing credentialed
 				// access requires listing all those response headers' names in
@@ -776,14 +781,7 @@ func (icfg *internalConfig) validateResponseHeaders(errs []error, names []string
 				// credentialed access isn't viable.
 				err := new(cfgerrors.IncompatibleWildcardResponseHeaderNameError)
 				errs = append(errs, err)
-				continue
 			}
-			if exposeAllResHdrs {
-				continue
-			}
-			exposeAllResHdrs = true
-			// We no longer need to maintain a set of exposed headers.
-			exposedHeaders = sortedset.Set{}
 			continue
 		}
 		if !headers.IsValid(name) {
