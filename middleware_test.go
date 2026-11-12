@@ -1,6 +1,7 @@
 package cors_test
 
 import (
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -39,7 +40,7 @@ func TestMiddleware_methods_panic_if_their_receiver_is_nil(t *testing.T) {
 			f:    func() { m.Config() },
 		},
 	}
-	msgs := make([]string, 0, len(cases))
+	msgSet := make(map[string]struct{})
 	for _, tc := range cases {
 		f := func(t *testing.T) {
 			defer func() {
@@ -51,25 +52,22 @@ func TestMiddleware_methods_panic_if_their_receiver_is_nil(t *testing.T) {
 				if !ok {
 					t.Fatal("got a panic value of type other than string")
 				}
-				msgs = append(msgs, msg)
+				msgSet[msg] = struct{}{}
 			}()
 			tc.f()
 		}
 		t.Run("(*Middleware)."+tc.name, f)
 	}
-	slices.Sort(msgs)
-	msgs = slices.Compact(msgs)
-	if len(msgs) > 1 {
+	if len(msgSet) > 1 {
 		const tmpl = "panic message not consistent across all methods: %q"
-		t.Fatalf(tmpl, msgs)
+		t.Fatalf(tmpl, slices.Sorted(maps.Keys(msgSet)))
 	}
 }
 
 func TestMiddleware_Wrap_panics_if_its_argument_is_nil(t *testing.T) {
 	var m cors.Middleware
 	defer func() {
-		got := recover()
-		if got == nil {
+		if recover() == nil {
 			t.Fatal("got no panic; want panic")
 		}
 	}()
