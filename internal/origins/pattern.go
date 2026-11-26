@@ -349,9 +349,7 @@ func parsePortPattern(str string) (int32, bool) {
 const (
 	absentPort = 0
 	// arbitraryPort is a sentinel value that subsumes all other port numbers.
-	// arbitraryPort is, by design, less than all of the other valid
-	// Pattern.Port values.
-	arbitraryPort = -1
+	arbitraryPort = 1 << 16
 )
 
 // isDefaultPortForScheme returns true for the following combinations
@@ -431,6 +429,9 @@ func (p *Pattern) Compare(p2 *Pattern) int {
 		return c
 	}
 	// We declare arbitraryPort to be less than all other port values.
+	if p.Port == math.MaxUint16+1 && p2.Port >= 0 {
+		return -1
+	}
 	return intsCompare(p.Port, p2.Port)
 }
 

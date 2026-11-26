@@ -420,7 +420,7 @@ var parsePatternTestCases = []TestCase{
 	},
 }
 
-const arbitraryPort = -1 // keep in sync with origins.arbitraryPort
+const arbitraryPort = 1 << 16 // keep in sync with origins.arbitraryPort
 
 const (
 	maxSchemeLen = 64

@@ -2,7 +2,6 @@ package origins
 
 import (
 	"iter"
-	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -253,16 +252,13 @@ func offset(port, arbitraryPort int32, arbitrarySubs bool) (int32, int32) {
 	if !arbitrarySubs {
 		return port, arbitraryPort
 	}
-	return port - portOffset, arbitraryPort - portOffset
+	return ^port, ^arbitraryPort
 }
-
-// An offset used for storing ports corresponding to arbitrary subdomains.
-const portOffset = math.MaxUint16 + 2
 
 // undoOffset essentially undoes what offset does.
 func undoOffset(maybeOffsetPort int32) (port int32, maybeWildcard string) {
-	if maybeOffsetPort < arbitraryPort {
-		return maybeOffsetPort + portOffset, subdomainWildcard
+	if maybeOffsetPort >= 0 {
+		return maybeOffsetPort, ""
 	}
-	return maybeOffsetPort, ""
+	return ^maybeOffsetPort, subdomainWildcard
 }
