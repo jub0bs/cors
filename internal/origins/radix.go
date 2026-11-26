@@ -179,42 +179,85 @@ type node struct {
 	// children represents edges to children of this node.
 	children mapping[byte, *node]
 	// leaves represents scheme-ports pairs in this node.
-	leaves mapping[string, mapping[int32, struct{}]]
+	leaves mapping[string, ports]
+}
+
+type ports []int32
+
+func (ps ports) all() iter.Seq[int32] {
+	return func(yield func(int32) bool) {
+		for _, p := range ps {
+			if !yield(p) {
+				return
+			}
+		}
+	}
+}
+
+// Precondition: 0 <= p <= 1 << 16
+func (ps ports) contains(p int32, arbitrarySubs bool) bool {
+	if len(ps) == 0 {
+		return false
+	}
+	if arbitrarySubs {
+		p = ^p
+	}
+	if p >= 0 && ps[len(ps)-1] == arbitraryPort {
+		return true
+	}
+	if p < 0 && ps[0] == ^arbitraryPort {
+		return true
+	}
+	_, ok := slices.BinarySearch(ps, p)
+	return ok
+}
+
+func (ps ports) add(p int32, arbitrarySubs bool) ports {
+	if arbitrarySubs {
+		p = ^p
+	}
+	if len(ps) == 0 {
+		return []int32{p}
+	}
+	if p >= 0 && ps[len(ps)-1] == arbitraryPort {
+		return ps
+	}
+	if p < 0 && ps[0] == ^arbitraryPort {
+		return ps
+	}
+	if p == arbitraryPort {
+		i, _ := slices.BinarySearch(ps, 0)
+		return append(ps[i:], arbitraryPort)
+	}
+	if p == ^arbitraryPort {
+		i, _ := slices.BinarySearch(ps, 0)
+		return append([]int32{^arbitraryPort}, ps[:i]...)
+	}
+	i, found := slices.BinarySearch(ps, p)
+	if found {
+		return ps
+	}
+	return slices.Insert(ps, i, p)
 }
 
 // add adds the pair (scheme, port) in n, possibly with arbitrary subdomains.
 func (n *node) add(scheme string, port int32, arbitrarySubs bool) {
-	port, arbitraryPort := offset(port, arbitraryPort, arbitrarySubs)
-	// arbitraryPort shadows the homonymous package-level constant.
 	ports, ok := n.leaves.find(scheme)
 	if !ok {
-		ports.upsert(port, struct{}{})
-		n.leaves.upsert(scheme, ports)
+		n.leaves.upsert(scheme, ports.add(port, arbitrarySubs))
 		return
 	}
-	if _, found := ports.find(arbitraryPort); found {
-		// Adding (scheme, port) in n would cause redundancy. Let's not.
-		return
-	}
-	ports.upsert(port, struct{}{})
-	n.leaves.upsert(scheme, ports)
+	n.leaves.upsert(scheme, ports.add(port, arbitrarySubs))
 }
 
 // contains reports whether n contains the pair (scheme, port), possibly with
 // arbitrary subdomains.
 func (n *node) contains(scheme string, port int32, arbitrarySubs bool) (found bool) {
-	port, arbitraryPort := offset(port, arbitraryPort, arbitrarySubs)
-	// arbitraryPort shadows the homonymous package-level constant.
 	ports, found := n.leaves.find(scheme)
 	if !found {
 		return
 	}
-	_, found = ports.find(port)
-	if found {
-		return
-	}
-	_, found = ports.find(arbitraryPort)
-	return
+	return ports.contains(port, arbitrarySubs)
 }
 
 // elems reports whether f(x) is true for the textual representation
@@ -223,7 +266,11 @@ func (n *node) elems(suf string, f func(string) bool) bool {
 	suf = n.suf + suf
 	for scheme, ports := range n.leaves.all() {
 		for port := range ports.all() {
-			port, maybeWildcard := undoOffset(port)
+			var maybeWildcard string
+			if port < 0 {
+				maybeWildcard = subdomainWildcard
+				port = ^port
+			}
 			var s string
 			switch port {
 			case absentPort:
@@ -244,21 +291,4 @@ func (n *node) elems(suf string, f func(string) bool) bool {
 		}
 	}
 	return true
-}
-
-// offset returns the results of subtracting portOffset from both port and
-// arbitraryPort.
-func offset(port, arbitraryPort int32, arbitrarySubs bool) (int32, int32) {
-	if !arbitrarySubs {
-		return port, arbitraryPort
-	}
-	return ^port, ^arbitraryPort
-}
-
-// undoOffset essentially undoes what offset does.
-func undoOffset(maybeOffsetPort int32) (port int32, maybeWildcard string) {
-	if maybeOffsetPort >= 0 {
-		return maybeOffsetPort, ""
-	}
-	return ^maybeOffsetPort, subdomainWildcard
 }
