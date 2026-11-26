@@ -62,7 +62,7 @@ type Pattern struct {
 	// Port is the positive port number (if any) of this origin pattern.
 	// The zero value marks the absence of an explicit port.
 	// -1 is used as a sentinel value to indicate that all ports are allowed.
-	Port int
+	Port int32
 	// Kind is the kind of this origin pattern's host pattern.
 	Kind Kind
 }
@@ -338,12 +338,12 @@ var profile = sync.OnceValue(func() *idna.Profile {
 // parsePortPattern parses a port pattern.
 // It it succeeds, it returns the port number and true;
 // otherwise, it returns 0 and false.
-func parsePortPattern(str string) (int, bool) {
+func parsePortPattern(str string) (int32, bool) {
 	if str == portWildcard {
 		return arbitraryPort, true
 	}
 	p, ok := parsePort(str)
-	return int(p), ok
+	return int32(p), ok
 }
 
 const (
@@ -359,7 +359,7 @@ const (
 //   - (http, 80)
 //
 // and false otherwise.
-func isDefaultPortForScheme(scheme string, port int) bool {
+func isDefaultPortForScheme(scheme string, port int32) bool {
 	const (
 		portHTTP   = 80
 		schemeHTTP = "http"
@@ -434,7 +434,7 @@ func (p *Pattern) Compare(p2 *Pattern) int {
 	return intsCompare(p.Port, p2.Port)
 }
 
-func intsCompare(x, y int) int {
+func intsCompare[Int int32 | int](x, y Int) int {
 	switch {
 	case x < y:
 		return -1

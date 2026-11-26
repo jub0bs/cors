@@ -36,7 +36,7 @@ func NewTree(ps []*Pattern) Tree {
 	return t
 }
 
-func (n *node) insert(s string, arbitrarySubs bool, scheme string, port int) {
+func (n *node) insert(s string, arbitrarySubs bool, scheme string, port int32) {
 	prefixOfNSuf, prefixOfS, suf := splitAtCommonSuffix(n.suf, s)
 	label1, ok1 := last(prefixOfNSuf)
 	label2, ok2 := last(prefixOfS)
@@ -137,7 +137,7 @@ func (t *Tree) Contains(o *Origin) bool {
 		label, ok := last(prefixOfS)
 		if !ok {
 			// n.suf == s
-			return n.contains(o.Scheme, int(o.Port), false)
+			return n.contains(o.Scheme, int32(o.Port), false)
 		}
 
 		// n.suf is a strict suffix of s.
@@ -146,7 +146,7 @@ func (t *Tree) Contains(o *Origin) bool {
 		// - s:    akin
 
 		// Check whether n contains port for arbitrary subdomains.
-		if n.contains(o.Scheme, int(o.Port), true) {
+		if n.contains(o.Scheme, int32(o.Port), true) {
 			return true
 		}
 
@@ -180,11 +180,11 @@ type node struct {
 	// children represents edges to children of this node.
 	children mapping[byte, *node]
 	// leaves represents scheme-ports pairs in this node.
-	leaves mapping[string, mapping[int, struct{}]]
+	leaves mapping[string, mapping[int32, struct{}]]
 }
 
 // add adds the pair (scheme, port) in n, possibly with arbitrary subdomains.
-func (n *node) add(scheme string, port int, arbitrarySubs bool) {
+func (n *node) add(scheme string, port int32, arbitrarySubs bool) {
 	port, arbitraryPort := offset(port, arbitraryPort, arbitrarySubs)
 	// arbitraryPort shadows the homonymous package-level constant.
 	ports, ok := n.leaves.find(scheme)
@@ -203,7 +203,7 @@ func (n *node) add(scheme string, port int, arbitrarySubs bool) {
 
 // contains reports whether n contains the pair (scheme, port), possibly with
 // arbitrary subdomains.
-func (n *node) contains(scheme string, port int, arbitrarySubs bool) (found bool) {
+func (n *node) contains(scheme string, port int32, arbitrarySubs bool) (found bool) {
 	port, arbitraryPort := offset(port, arbitraryPort, arbitrarySubs)
 	// arbitraryPort shadows the homonymous package-level constant.
 	ports, found := n.leaves.find(scheme)
@@ -232,7 +232,7 @@ func (n *node) elems(suf string, f func(string) bool) bool {
 			case arbitraryPort:
 				s = scheme + schemeHostSep + maybeWildcard + suf + string(hostPortSep) + portWildcard
 			default:
-				s = scheme + schemeHostSep + maybeWildcard + suf + string(hostPortSep) + strconv.Itoa(port)
+				s = scheme + schemeHostSep + maybeWildcard + suf + string(hostPortSep) + strconv.Itoa(int(port))
 			}
 			if !f(s) {
 				return false
@@ -249,7 +249,7 @@ func (n *node) elems(suf string, f func(string) bool) bool {
 
 // offset returns the results of subtracting portOffset from both port and
 // arbitraryPort.
-func offset(port, arbitraryPort int, arbitrarySubs bool) (int, int) {
+func offset(port, arbitraryPort int32, arbitrarySubs bool) (int32, int32) {
 	if !arbitrarySubs {
 		return port, arbitraryPort
 	}
@@ -260,7 +260,7 @@ func offset(port, arbitraryPort int, arbitrarySubs bool) (int, int) {
 const portOffset = math.MaxUint16 + 2
 
 // undoOffset essentially undoes what offset does.
-func undoOffset(maybeOffsetPort int) (port int, maybeWildcard string) {
+func undoOffset(maybeOffsetPort int32) (port int32, maybeWildcard string) {
 	if maybeOffsetPort < arbitraryPort {
 		return maybeOffsetPort + portOffset, subdomainWildcard
 	}
