@@ -25,15 +25,10 @@ func NewTree(ps []*Pattern) Tree {
 	// Avoid inserting identical patterns multiple times.
 	ps = slices.CompactFunc(ps, (*Pattern).Equal)
 	var t Tree
-	if len(ps) > 0 {
-		// Inserting the first pattern is easy, since t is empty.
-		p := ps[0]
-		s, arbitrarySubs := strings.CutPrefix(p.HostPattern, subdomainWildcard)
-		t.root = &node{suf: s}
-		t.root.add(p.Scheme, p.Port, arbitrarySubs)
-		// Now deal with the remaining patterns.
-		ps = ps[1:]
+	if len(ps) == 0 {
+		return t
 	}
+	t.root = new(node)
 	for _, p := range ps {
 		s, arbitrarySubs := strings.CutPrefix(p.HostPattern, subdomainWildcard)
 		t.root.insert(s, arbitrarySubs, p.Scheme, p.Port)
