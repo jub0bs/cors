@@ -137,7 +137,7 @@ func (t *Tree) Contains(o *Origin) bool {
 		label, ok := last(prefixOfS)
 		if !ok {
 			// n.suf == s
-			return n.contains(o.Scheme, o.Port, false)
+			return n.contains(o.Scheme, int(o.Port), false)
 		}
 
 		// n.suf is a strict suffix of s.
@@ -146,7 +146,7 @@ func (t *Tree) Contains(o *Origin) bool {
 		// - s:    akin
 
 		// Check whether n contains port for arbitrary subdomains.
-		if n.contains(o.Scheme, o.Port, true) {
+		if n.contains(o.Scheme, int(o.Port), true) {
 			return true
 		}
 

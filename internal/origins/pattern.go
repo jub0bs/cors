@@ -342,7 +342,8 @@ func parsePortPattern(str string) (int, bool) {
 	if str == portWildcard {
 		return arbitraryPort, true
 	}
-	return parsePort(str)
+	p, ok := parsePort(str)
+	return int(p), ok
 }
 
 const (

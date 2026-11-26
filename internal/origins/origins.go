@@ -13,7 +13,7 @@ type Origin struct {
 	Host   string
 	// Port is the positive port number (if any) of this origin.
 	// The zero value marks the absence of an explicit port.
-	Port int
+	Port uint16
 }
 
 // Parse parses str into an [Origin] structure.
@@ -79,27 +79,27 @@ func splitHostPort(hostPort string) (host, rawPort string, ok bool) {
 // parsePort parses a positive port number.
 // If it succeeds, it returns the port number and true;
 // otherwise, it returns 0 and false.
-func parsePort(str string) (int, bool) {
+func parsePort(str string) (uint16, bool) {
 	if len(str) > maxPortLen {
 		return 0, false
 	}
-	var port int
+	var port uint
 	const base = 10
 	for i, c := range []byte(str) {
 		if i == 0 && c == '0' || !isDigit(c) {
 			return 0, false
 		}
-		port = base*port + intFromDigit(c)
+		port = base*port + uintFromDigit(c)
 	}
 	if port == 0 || math.MaxUint16 < port {
 		return 0, false
 	}
-	return port, true
+	return uint16(port), true
 }
 
-// intFromDigit returns the numerical value of ASCII digit c.
+// uintFromDigit returns the numerical value of ASCII digit c.
 // For instance, if c is '9', the result is 9.
 // Precondition: isDigit(c) is true.
-func intFromDigit(c byte) int {
-	return int(c) - '0'
+func uintFromDigit(c byte) uint {
+	return uint(c) - '0'
 }
