@@ -45,51 +45,45 @@ func (n *node) insert(s string, arbitrarySubs bool, scheme string, port int) {
 	prefixOfNSuf, prefixOfS, suf := splitAtCommonSuffix(n.suf, s)
 	label1, ok1 := last(prefixOfNSuf)
 	label2, ok2 := last(prefixOfS)
-	if !ok1 {
-		if !ok2 {
-			// n.suf and s are equal.
-			n.add(scheme, port, arbitrarySubs)
+	switch {
+	case !ok1 && !ok2: // n.suf and s are equal.
+		n.add(scheme, port, arbitrarySubs)
+		return
+	case !ok1 && ok2: // n.suf is a strict suffix of s.
+		// Example:
+		//  - n.suf:     kin
+		//  - s:     pumpkin
+		if n.contains(scheme, port, true) {
+			// Inserting p in t would cause redundancy. Let's not.
 			return
-		} else {
-			// n.suf is a strict suffix of s.
-			// Example:
-			//  - n.suf:     kin
-			//  - s:     pumpkin
-			if n.contains(scheme, port, true) {
-				// Inserting p in t would cause redundancy. Let's not.
-				return
-			}
-			// Look for an edge labeled label2 stemming from n.
-			child, ok := n.children.find(label2)
-			if !ok {
-				// No such edge was found.
-				// Create one leading to the new child:
-				//
-				//      ...
-				//     /
-				//  kin - ...
-				//     \
-				//      pump (child)
-				//
-				child = &node{suf: prefixOfS}
-				child.add(scheme, port, arbitrarySubs)
-				n.children.upsert(label2, child)
-				return
-			}
-			// Such an edge was found. Follow it and keep searching.
-			child.insert(prefixOfS, arbitrarySubs, scheme, port)
 		}
-	} else {
-		// If !ok2, s is a strict suffix of n.suf.
+		// Look for an edge labeled label2 stemming from n.
+		child, ok := n.children.find(label2)
+		if !ok {
+			// No such edge was found.
+			// Create one leading to the new child:
+			//
+			//      ...
+			//     /
+			//  kin - ...
+			//     \
+			//      pump (child)
+			//
+			child = &node{suf: prefixOfS}
+			child.add(scheme, port, arbitrarySubs)
+			n.children.upsert(label2, child)
+			return
+		}
+		// Such an edge was found. Follow it and keep searching.
+		child.insert(prefixOfS, arbitrarySubs, scheme, port)
+	case ok1 && !ok2: // s is a strict suffix of n.suf.
 		// Example:
 		//  - n.suf: akin
 		//  - s:      kin
 		//
 		// However, because of how we sort ps before inserting
 		// them into t, this case cannot occur.
-		//
-		// If ok2, neither n.suf nor s is a suffix (strict or not)
-		// of the other.
+	case ok1 && ok2: // neither n.suf nor s is a suffix of the other.
 		// Example:
 		//  - n.suf:    akin
 		//  - s:     pumpkin
