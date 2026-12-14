@@ -1,6 +1,7 @@
 package origins
 
 import (
+	"bytes"
 	"iter"
 	"slices"
 	"strconv"
@@ -55,8 +56,8 @@ func NewTree(ps []*Pattern) Tree {
 						break
 					}
 					// Look for an edge labeled label2 stemming from n.
-					child, ok := n.children.find(label2)
-					if !ok {
+					child := n.edges.find(label2)
+					if child == nil {
 						// No such edge was found.
 						// Create one leading to the new child:
 						//
@@ -68,7 +69,7 @@ func NewTree(ps []*Pattern) Tree {
 						//
 						child = &node{suf: prefixOfS}
 						child.add(p.Scheme, p.Port)
-						n.children.upsert(label2, child)
+						n.edges.add(label2, child)
 						break
 					}
 					// Such an edge was found. Follow it and keep searching.
@@ -98,15 +99,15 @@ func NewTree(ps []*Pattern) Tree {
 				//       pump (child2)
 				//
 				child1 := &node{
-					suf:      prefixOfNSuf,
-					children: n.children,
-					leaves:   n.leaves,
+					suf:    prefixOfNSuf,
+					edges:  n.edges,
+					leaves: n.leaves,
 				}
 				child2 := &node{suf: prefixOfS}
 				child2.add(p.Scheme, p.Port)
 				*n = node{suf: suf}
-				n.children.upsert(label1, child1)
-				n.children.upsert(label2, child2)
+				n.edges.add(label1, child1)
+				n.edges.add(label2, child2)
 				break
 			}
 		}
@@ -157,8 +158,8 @@ func (t *Tree) Contains(o *Origin) bool {
 			return true
 		}
 		// Look for an edge labeled label stemming from n.
-		child, found := n.children.find(label)
-		if !found {
+		child := n.edges.find(label)
+		if child == nil {
 			return false
 		}
 		// Such an edge was found. Follow it and keep searching.
@@ -183,40 +184,20 @@ func (t *Tree) Elems() iter.Seq[string] {
 type node struct {
 	// suf is the suffix of this node.
 	suf string
-	// children represents edges to children of this node.
-	children mapping[byte, *node]
+	// edges represents edges to children of this node.
+	edges edges
 	// leaves represents scheme-ports pairs in this node.
-	leaves mapping[string, mapping[int, struct{}]]
+	leaves leaves
 }
 
 // add adds the pair (scheme, port) in n.
 func (n *node) add(scheme string, port int) {
-	ports, ok := n.leaves.find(scheme)
-	if !ok {
-		ports.upsert(port, struct{}{})
-		n.leaves.upsert(scheme, ports)
-		return
-	}
-	if _, found := ports.find(arbitraryPort); found {
-		// Adding (scheme, port) in n would cause redundancy. Let's not.
-		return
-	}
-	ports.upsert(port, struct{}{})
-	n.leaves.upsert(scheme, ports)
+	n.leaves.add(scheme, port)
 }
 
 // contains reports whether n contains the pair (scheme, port).
-func (n *node) contains(scheme string, port int) (found bool) {
-	ports, found := n.leaves.find(scheme)
-	if !found {
-		return
-	}
-	_, found = ports.find(port)
-	if found {
-		return
-	}
-	_, found = ports.find(arbitraryPort)
-	return
+func (n *node) contains(scheme string, port int) bool {
+	return n.leaves.contains(scheme, port)
 }
 
 // isWildcardNode reports whether n.suf starts with a period.
@@ -232,26 +213,173 @@ func (n *node) elems(suf string, f func(string) bool) bool {
 	if n.isWildcardNode() {
 		maybeWildcard = subdomainWildcard
 	}
-	for scheme, ports := range n.leaves.all() {
-		for port := range ports.all() {
-			var s string
-			switch port {
-			case absentPort:
-				s = scheme + schemeHostSep + maybeWildcard + suf
-			case arbitraryPort:
-				s = scheme + schemeHostSep + maybeWildcard + suf + string(hostPortSep) + portWildcard
-			default:
-				s = scheme + schemeHostSep + maybeWildcard + suf + string(hostPortSep) + strconv.Itoa(port)
-			}
-			if !f(s) {
-				return false
-			}
+	for scheme, port := range n.leaves.all() {
+		var s string
+		switch port {
+		case absentPort:
+			s = scheme + schemeHostSep + maybeWildcard + suf
+		case arbitraryPort:
+			s = scheme + schemeHostSep + maybeWildcard + suf + string(hostPortSep) + portWildcard
+		default:
+			s = scheme + schemeHostSep + maybeWildcard + suf + string(hostPortSep) + strconv.Itoa(port)
+		}
+		if !f(s) {
+			return false
 		}
 	}
-	for _, child := range n.children.all() {
+	for _, child := range n.edges.children {
 		if !child.elems(suf, f) {
 			return false
 		}
 	}
 	return true
+}
+
+// edges represent a node's edges to its children.
+// The zero value corresponds to the absence of edges.
+type edges struct {
+	labels   []byte  // unsorted; of length <= 256
+	children []*node // parallels labels
+}
+
+// add inserts the child node for the given label.
+// Precondition: es.labels does not contain label.
+func (es *edges) add(label byte, child *node) {
+	es.labels = append(es.labels, label)
+	es.children = append(es.children, child)
+}
+
+// find returns the child node (if any) associated with label in es.
+func (es *edges) find(label byte) *node {
+	i := bytes.IndexByte(es.labels, label)
+	if i < 0 {
+		return nil
+	}
+	return es.children[i]
+}
+
+// leaves is a hybrid data structure (optimized for the https scheme) that
+// represents a set of (scheme, port) pairs. The zero value corresponds to an
+// empty set.
+type leaves struct {
+	https    portSet
+	nonHTTPS map[string]portSet
+}
+
+// add adds (scheme, port) in ls.
+//
+// Precondition: port == arbitraryPort || 0 <= port && port <= math.MaxUint16
+func (ls *leaves) add(scheme string, port int) {
+	switch scheme {
+	case schemeHTTPS:
+		ls.https.add(port)
+	default:
+		if ls.nonHTTPS == nil {
+			ls.nonHTTPS = make(map[string]portSet)
+		}
+		ps := ls.nonHTTPS[scheme]
+		ps.add(port)
+		ls.nonHTTPS[scheme] = ps
+	}
+}
+
+// contains reports whether ls contains (scheme, port).
+//
+// Precondition: port == arbitraryPort || 0 <= port && port <= math.MaxUint16
+func (ls leaves) contains(scheme string, port int) bool {
+	switch scheme {
+	case schemeHTTPS:
+		return ls.https.contains(port)
+	default:
+		ps, found := ls.nonHTTPS[scheme]
+		return found && ps.contains(port)
+	}
+}
+
+// all returns an iterator over the (scheme, port) pairs covered by ls.
+func (ls leaves) all() iter.Seq2[string, int] {
+	return func(yield func(string, int) bool) {
+		for p := range ls.https.all() {
+			if !yield(schemeHTTPS, p) {
+				return
+			}
+		}
+		for scheme, portSet := range ls.nonHTTPS {
+			for p := range portSet.all() {
+				if !yield(scheme, p) {
+					return
+				}
+			}
+		}
+	}
+}
+
+// A portSet is a hybrid data structure that represents a set of ports.
+// The zero value corresponds to an empty set.
+type portSet struct {
+	// v optionally holds either a single discrete port (offset by 1) or
+	// arbitraryPort; its value is 0 if and only if m is non-nil.
+	v int
+	// m is a map-based set (lazily initialized).
+	m map[uint16]struct{}
+}
+
+// add adds port in ps.
+//
+// Preconditions:
+//   - All calls to ps.add involve distinct port values.
+//   - port == arbitraryPort || 0 <= port && port <= math.MaxUint16
+func (ps *portSet) add(port int) {
+	if ps.v == arbitraryPort { // Nothing to do.
+		return
+	}
+	if port == arbitraryPort {
+		ps.v = arbitraryPort
+		ps.m = nil
+		return
+	}
+	if ps.v == 0 && len(ps.m) == 0 { // Empty set.
+		ps.v = port + 1
+		return
+	}
+	if ps.v != 0 {
+		// Transition from singleton to map-based set.
+		ps.m = make(map[uint16]struct{})
+		ps.m[uint16(ps.v-1)] = struct{}{}
+		ps.v = 0
+	}
+	ps.m[uint16(port)] = struct{}{}
+}
+
+// contains reports whether ps contains port (either because port is present,
+// or because ps consists of arbitraryPort).
+//
+// Precondition: 0 <= port && port <= math.MaxUint16
+func (ps portSet) contains(port int) bool {
+	if ps.v == arbitraryPort {
+		return true
+	}
+	if ps.v != 0 {
+		return ps.v == port+1
+	}
+	_, found := ps.m[uint16(port)]
+	return found
+}
+
+// all returns an iterator over the ports contained in ps.
+func (ps portSet) all() iter.Seq[int] {
+	return func(yield func(int) bool) {
+		switch {
+		case ps.v == arbitraryPort:
+			yield(arbitraryPort)
+		case ps.v != 0:
+			yield(ps.v - 1)
+		default:
+			for p := range ps.m {
+				if !yield(int(p)) {
+					return
+				}
+			}
+		}
+	}
 }
