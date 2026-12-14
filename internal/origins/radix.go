@@ -2,7 +2,6 @@ package origins
 
 import (
 	"iter"
-	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,14 +27,14 @@ func NewTree(ps []*Pattern) Tree {
 	if len(ps) > 0 {
 		// Inserting the first pattern is easy, since t is empty.
 		p := ps[0]
-		s, arbitrarySubs := strings.CutPrefix(p.HostPattern, subdomainWildcard)
+		s := strings.TrimPrefix(p.HostPattern, subdomainWildcard)
 		t.root = &node{suf: s}
-		t.root.add(p.Scheme, p.Port, arbitrarySubs)
+		t.root.add(p.Scheme, p.Port)
 		// Now deal with the remaining patterns.
 		ps = ps[1:]
 	}
 	for _, p := range ps {
-		s, arbitrarySubs := strings.CutPrefix(p.HostPattern, subdomainWildcard)
+		s := strings.TrimPrefix(p.HostPattern, subdomainWildcard)
 		n := t.root
 		for {
 			prefixOfNSuf, prefixOfS, suf := splitAtCommonSuffix(n.suf, s)
@@ -44,14 +43,14 @@ func NewTree(ps []*Pattern) Tree {
 			if !ok1 {
 				if !ok2 {
 					// n.suf and s are equal.
-					n.add(p.Scheme, p.Port, arbitrarySubs)
+					n.add(p.Scheme, p.Port)
 					break
 				} else {
-					// n.suf is a strict suffix of s.
-					// Example:
-					//  - n.suf:     kin
-					//  - s:     pumpkin
-					if n.contains(p.Scheme, p.Port, true) {
+					// n.suf is a strict suffix of s. Examples:
+					//  - n.suf:     kin	or	    .kin
+					//  - s:     pumpkin	or	pump.kin
+					if n.isWildcardNode() && // example: .kin
+						n.contains(p.Scheme, p.Port) {
 						// Inserting p in t would cause redundancy. Let's not.
 						break
 					}
@@ -68,7 +67,7 @@ func NewTree(ps []*Pattern) Tree {
 						//      pump (child)
 						//
 						child = &node{suf: prefixOfS}
-						child.add(p.Scheme, p.Port, arbitrarySubs)
+						child.add(p.Scheme, p.Port)
 						n.children.upsert(label2, child)
 						break
 					}
@@ -104,7 +103,7 @@ func NewTree(ps []*Pattern) Tree {
 					leaves:   n.leaves,
 				}
 				child2 := &node{suf: prefixOfS}
-				child2.add(p.Scheme, p.Port, arbitrarySubs)
+				child2.add(p.Scheme, p.Port)
 				*n = node{suf: suf}
 				n.children.upsert(label1, child1)
 				n.children.upsert(label2, child2)
@@ -145,23 +144,18 @@ func (t *Tree) Contains(o *Origin) bool {
 			return false
 		}
 		// n.suf is a suffix of s.
-
 		label, ok := last(prefixOfS)
 		if !ok {
 			// n.suf == s
-			return n.contains(o.Scheme, o.Port, false)
+			return n.contains(o.Scheme, o.Port)
 		}
-
-		// n.suf is a strict suffix of s.
-		// Example:
-		// - n.suf: kin
-		// - s:    akin
-
-		// Check whether n contains port for arbitrary subdomains.
-		if n.contains(o.Scheme, o.Port, true) {
+		// n.suf is a strict suffix of s. Examples:
+		//  - n.suf:  kin	or	 .kin
+		//  - s:     akin	or	a.kin
+		if n.isWildcardNode() && // example: .kin
+			n.contains(o.Scheme, o.Port) {
 			return true
 		}
-
 		// Look for an edge labeled label stemming from n.
 		child, found := n.children.find(label)
 		if !found {
@@ -195,10 +189,8 @@ type node struct {
 	leaves mapping[string, mapping[int, struct{}]]
 }
 
-// add adds the pair (scheme, port) in n, possibly with arbitrary subdomains.
-func (n *node) add(scheme string, port int, arbitrarySubs bool) {
-	port, arbitraryPort := offset(port, arbitraryPort, arbitrarySubs)
-	// arbitraryPort shadows the homonymous package-level constant.
+// add adds the pair (scheme, port) in n.
+func (n *node) add(scheme string, port int) {
 	ports, ok := n.leaves.find(scheme)
 	if !ok {
 		ports.upsert(port, struct{}{})
@@ -213,11 +205,8 @@ func (n *node) add(scheme string, port int, arbitrarySubs bool) {
 	n.leaves.upsert(scheme, ports)
 }
 
-// contains reports whether n contains the pair (scheme, port), possibly with
-// arbitrary subdomains.
-func (n *node) contains(scheme string, port int, arbitrarySubs bool) (found bool) {
-	port, arbitraryPort := offset(port, arbitraryPort, arbitrarySubs)
-	// arbitraryPort shadows the homonymous package-level constant.
+// contains reports whether n contains the pair (scheme, port).
+func (n *node) contains(scheme string, port int) (found bool) {
 	ports, found := n.leaves.find(scheme)
 	if !found {
 		return
@@ -230,13 +219,21 @@ func (n *node) contains(scheme string, port int, arbitrarySubs bool) (found bool
 	return
 }
 
+// isWildcardNode reports whether n.suf starts with a period.
+func (n *node) isWildcardNode() bool {
+	return strings.HasPrefix(n.suf, string(labelSep))
+}
+
 // elems reports whether f(x) is true for the textual representation
 // (using suf as base suffix) of every element x in n.
 func (n *node) elems(suf string, f func(string) bool) bool {
 	suf = n.suf + suf
+	var maybeWildcard string
+	if n.isWildcardNode() {
+		maybeWildcard = subdomainWildcard
+	}
 	for scheme, ports := range n.leaves.all() {
 		for port := range ports.all() {
-			port, maybeWildcard := undoOffset(port)
 			var s string
 			switch port {
 			case absentPort:
@@ -257,24 +254,4 @@ func (n *node) elems(suf string, f func(string) bool) bool {
 		}
 	}
 	return true
-}
-
-// offset returns the results of subtracting portOffset from both port and
-// arbitraryPort.
-func offset(port, arbitraryPort int, arbitrarySubs bool) (int, int) {
-	if !arbitrarySubs {
-		return port, arbitraryPort
-	}
-	return port - portOffset, arbitraryPort - portOffset
-}
-
-// An offset used for storing ports corresponding to arbitrary subdomains.
-const portOffset = math.MaxUint16 + 2
-
-// undoOffset essentially undoes what offset does.
-func undoOffset(maybeOffsetPort int) (port int, maybeWildcard string) {
-	if maybeOffsetPort < arbitraryPort {
-		return maybeOffsetPort + portOffset, subdomainWildcard
-	}
-	return maybeOffsetPort, ""
 }
