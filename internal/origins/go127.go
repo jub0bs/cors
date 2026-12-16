@@ -22,34 +22,6 @@ func splitAtCommonSuffix(x, y string) (string, string, string) {
 	return x[:xlo], y[:ylo], x[xlo:]
 }
 
-// reverseCompare returns an integer comparing two reversed strings
-// lexicographically. The result will be
-//   - -1 if x is less than y,
-//   - 0 if x == y,
-//   - +1 if x is greater than y.
-//
-// reverseCompare(x, y) is functionally equivalent to
-//
-//	bytes.Compare(slices.Reverse([]byte(x)), slices.Reverse([]byte(y)))
-//
-// but doesn't incur any allocation.
-func reverseCompare(x, y string) int {
-	// Thanks to recent improvements to gc (specifically CL 719881),
-	// this implementation is both inlineable and free of bounds checks.
-	for i, j := len(x)-1, len(y)-1; 0 <= i && 0 <= j; {
-		switch {
-		case x[i] < y[j]:
-			return -1
-		default:
-			i--
-			j--
-		case x[i] > y[j]:
-			return +1
-		}
-	}
-	return intsCompare(len(x), len(y))
-}
-
 // Go 1.27 adopted Unicode 17; see
 //   - https://www.unicode.org/reports/tr46/tr46-35.html
 //   - https://go-review.googlesource.com/c/go/+/737420

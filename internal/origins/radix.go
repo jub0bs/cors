@@ -9,110 +9,108 @@ import (
 )
 
 // A Tree is a specialized radix tree that represents a (possibly infinite) set
-// of Web origins. Once built, a Tree is read-only. The zero value corresponds
-// to an empty tree.
+// of Web origins. The zero value corresponds to an empty tree.
 type Tree struct {
 	root *node
 }
 
-// NewTree returns a new tree in which all of ps (and no other origin patterns)
-// have been inserted.
-func NewTree(ps []*Pattern) Tree {
-	// Sorting patterns with (*Pattern).Compare before inserting them in an
-	// empty tree guarantees that the resulting tree be free of redundant
-	// elements, thereby obviating any need to subsequently prune the tree.
-	slices.SortFunc(ps, (*Pattern).Compare)
-	// Avoid inserting identical patterns multiple times.
-	ps = slices.CompactFunc(ps, (*Pattern).Equal)
-	var t Tree
-	if len(ps) > 0 {
-		// Inserting the first pattern is easy, since t is empty.
-		p := ps[0]
-		s := strings.TrimPrefix(p.HostPattern, subdomainWildcard)
+// Insert inserts p in t.
+func (t *Tree) Insert(p *Pattern) {
+	s := strings.TrimPrefix(p.HostPattern, subdomainWildcard)
+	if t.IsEmpty() {
 		t.root = &node{suf: s}
 		t.root.add(p.Scheme, p.Port)
-		// Now deal with the remaining patterns.
-		ps = ps[1:]
+		return
 	}
-	for _, p := range ps {
-		s := strings.TrimPrefix(p.HostPattern, subdomainWildcard)
-		n := t.root
-		for {
-			prefixOfNSuf, prefixOfS, suf := splitAtCommonSuffix(n.suf, s)
-			label1, ok1 := last(prefixOfNSuf)
-			label2, ok2 := last(prefixOfS)
-			if !ok1 {
-				if !ok2 {
-					// n.suf and s are equal.
-					n.add(p.Scheme, p.Port)
-					break
-				} else {
-					// n.suf is a strict suffix of s. Examples:
-					//  - n.suf:     kin	or	    .kin
-					//  - s:     pumpkin	or	pump.kin
-					if n.isWildcardNode() && // example: .kin
-						n.contains(p.Scheme, p.Port) {
-						// Inserting p in t would cause redundancy. Let's not.
-						break
-					}
-					// Look for an edge labeled label2 stemming from n.
-					child := n.edges.find(label2)
-					if child == nil {
-						// No such edge was found.
-						// Create one leading to the new child:
-						//
-						//      ...
-						//     /
-						//  kin - ...
-						//     \
-						//      pump (child)
-						//
-						child = &node{suf: prefixOfS}
-						child.add(p.Scheme, p.Port)
-						n.edges.add(label2, child)
-						break
-					}
-					// Such an edge was found. Follow it and keep searching.
-					s = prefixOfS
-					n = child
-					continue
-				}
-			} else {
-				// If !ok2, s is a strict suffix of n.suf.
-				// Example:
-				//  - n.suf: akin
-				//  - s:      kin
-				//
-				// However, because of how we sort ps before inserting
-				// them into t, this case cannot occur.
-				//
-				// If ok2, neither n.suf nor s is a suffix (strict or not)
-				// of the other.
-				// Example:
-				//  - n.suf:    akin
-				//  - s:     pumpkin
-				//
-				// Perform a two-way split of n:
-				//
-				//   kin - a (child1)
-				//      \
-				//       pump (child2)
-				//
-				child1 := &node{
-					suf:    prefixOfNSuf,
-					edges:  n.edges,
-					leaves: n.leaves,
-				}
-				child2 := &node{suf: prefixOfS}
-				child2.add(p.Scheme, p.Port)
-				*n = node{suf: suf}
-				n.edges.add(label1, child1)
-				n.edges.add(label2, child2)
-				break
+	n := t.root
+	for {
+		prefixOfNSuf, prefixOfS, suf := splitAtCommonSuffix(n.suf, s)
+		label1, ok1 := last(prefixOfNSuf)
+		label2, ok2 := last(prefixOfS)
+		switch {
+		case !ok1 && !ok2:
+			// n.suf and s are equal.
+			n.add(p.Scheme, p.Port)
+			return
+		case !ok1 && ok2:
+			// n.suf is a strict suffix of s. Examples:
+			//  - n.suf:     kin	or	    .kin
+			//  - s:     pumpkin	or	pump.kin
+			if n.isWildcardNode() && // example: .kin
+				n.covers(p.Scheme, p.Port) {
+				// Inserting p in t would cause redundancy. Let's not.
+				return
 			}
+			// Look for an edge labeled label2 stemming from n.
+			child := n.edges.find(label2)
+			if child == nil {
+				// No such edge was found.
+				// Create one leading to the new child:
+				//
+				//      ...
+				//     /
+				//  kin - ...
+				//     \
+				//      pump (child)
+				//
+				child = &node{suf: prefixOfS}
+				child.add(p.Scheme, p.Port)
+				n.edges.add(label2, child)
+				return
+			}
+			// Such an edge was found. Follow it and keep searching.
+			s = prefixOfS
+			n = child
+			continue
+		case ok1 && !ok2:
+			// s is a strict suffix of n.suf.
+			// Example:
+			//  - n.suf: akin
+			//  - s:      kin
+			//
+			// Perform a one-way split of n:
+			//
+			//  kin - a (child)
+			//
+			child := &node{
+				suf:    prefixOfNSuf,
+				edges:  n.edges,
+				leaves: n.leaves,
+			}
+			*n = node{
+				suf: suf,
+				edges: edges{
+					labels:   []byte{label1},
+					children: []*node{child},
+				},
+			}
+			n.add(p.Scheme, p.Port)
+			return
+		case ok1 && ok2:
+			// Neither n.suf nor s is a suffix (strict or not) of the other.
+			// Example:
+			//  - n.suf:    akin
+			//  - s:     pumpkin
+			//
+			// Perform a two-way split of n:
+			//
+			//   kin - a (child1)
+			//      \
+			//       pump (child2)
+			//
+			child1 := &node{
+				suf:    prefixOfNSuf,
+				edges:  n.edges,
+				leaves: n.leaves,
+			}
+			child2 := &node{suf: prefixOfS}
+			child2.add(p.Scheme, p.Port)
+			*n = node{suf: suf}
+			n.edges.add(label1, child1)
+			n.edges.add(label2, child2)
+			return
 		}
 	}
-	return t
 }
 
 // last, if s is not empty, returns the last byte in s and true;
@@ -148,13 +146,13 @@ func (t *Tree) Contains(o *Origin) bool {
 		label, ok := last(prefixOfS)
 		if !ok {
 			// n.suf == s
-			return n.contains(o.Scheme, o.Port)
+			return n.covers(o.Scheme, o.Port)
 		}
 		// n.suf is a strict suffix of s. Examples:
 		//  - n.suf:  kin	or	 .kin
 		//  - s:     akin	or	a.kin
 		if n.isWildcardNode() && // example: .kin
-			n.contains(o.Scheme, o.Port) {
+			n.covers(o.Scheme, o.Port) {
 			return true
 		}
 		// Look for an edge labeled label stemming from n.
@@ -193,11 +191,74 @@ type node struct {
 // add adds the pair (scheme, port) in n.
 func (n *node) add(scheme string, port int) {
 	n.leaves.add(scheme, port)
+	if n.isWildcardNode() {
+		n.pruneDescendants(scheme, port)
+	}
 }
 
-// contains reports whether n contains the pair (scheme, port).
-func (n *node) contains(scheme string, port int) bool {
-	return n.leaves.contains(scheme, port)
+// pruneDescendants walks down the descendants of n and prunes them of the
+// leaves covered by the (scheme, port) pair.
+func (n *node) pruneDescendants(scheme string, port int) {
+	// Because we possibly shrink n.edges' slice fields by one,
+	// we iterate over the edges backward rather than forward.
+	for i := range slices.Backward(n.edges.labels) {
+		child := n.edges.children[i]
+		covered := child.leaves.remove(scheme, port)
+		// If child is a wildcard node and already covered (scheme, port),
+		// its own descendants were already pruned when that pair was added
+		// to child.
+		// Otherwise (including when child is non-wildcard, as it then only
+		// covers itself), we must keep recursing into child's descendants.
+		if !covered || !child.isWildcardNode() {
+			child.pruneDescendants(scheme, port)
+		}
+		if !child.isLeafless() {
+			continue
+		}
+		switch child.edges.len() {
+		case 0:
+			// Delete the ith edge in es.
+			es := n.edges
+			switch l := es.len(); l {
+			// We have l >= 1 because we're in the middle of an iteration over
+			// n.edges.labels.
+			case 1:
+				// Simply clear n.edges.
+				n.edges = edges{}
+			default: // l >= 2
+				// See https://go.dev/wiki/SliceTricks#delete-without-preserving-order.
+				var (
+					last     = l - 1
+					labels   = es.labels
+					children = es.children
+				)
+				labels[i] = labels[last]
+				es.labels = labels[:last]
+				children[i] = children[last]
+				es.children = children[:last]
+				children[last] = nil // nil out the obsolete element, for GC
+				n.edges = es
+			}
+		case 1:
+			grandChild := child.edges.children[0]
+			grandChild.suf += child.suf
+			n.edges.children[i] = grandChild
+			child.edges = edges{}
+		default: // child is leafless but still has two or more children.
+			// Keep it as an internal node.
+		}
+	}
+}
+
+// covers reports whether n covers the pair (scheme, port).
+func (n *node) covers(scheme string, port int) bool {
+	return n.leaves.covers(scheme, port)
+}
+
+// isLeafless reports whether n has no leaves.
+func (n *node) isLeafless() bool {
+	ls := n.leaves
+	return ls.https.isEmpty() && len(ls.nonHTTPS) == 0
 }
 
 // isWildcardNode reports whether n.suf starts with a period.
@@ -208,11 +269,11 @@ func (n *node) isWildcardNode() bool {
 // elems reports whether f(x) is true for the textual representation
 // (using suf as base suffix) of every element x in n.
 func (n *node) elems(suf string, f func(string) bool) bool {
-	suf = n.suf + suf
 	var maybeWildcard string
 	if n.isWildcardNode() {
 		maybeWildcard = subdomainWildcard
 	}
+	suf = n.suf + suf
 	for scheme, port := range n.leaves.all() {
 		var s string
 		switch port {
@@ -258,6 +319,11 @@ func (es *edges) find(label byte) *node {
 	return es.children[i]
 }
 
+// len returns the length of es.
+func (es *edges) len() int {
+	return len(es.labels)
+}
+
 // leaves is a hybrid data structure (optimized for the https scheme) that
 // represents a set of (scheme, port) pairs. The zero value corresponds to an
 // empty set.
@@ -283,16 +349,42 @@ func (ls *leaves) add(scheme string, port int) {
 	}
 }
 
-// contains reports whether ls contains (scheme, port).
+// remove deletes (scheme, port) from ls and reports whether ls covered
+// (scheme, port).
 //
 // Precondition: port == arbitraryPort || 0 <= port && port <= math.MaxUint16
-func (ls leaves) contains(scheme string, port int) bool {
+func (ls *leaves) remove(scheme string, port int) (covered bool) {
 	switch scheme {
 	case schemeHTTPS:
-		return ls.https.contains(port)
+		return ls.https.remove(port)
 	default:
 		ps, found := ls.nonHTTPS[scheme]
-		return found && ps.contains(port)
+		if !found {
+			return false
+		}
+		covered = ps.remove(port)
+		if ps.isEmpty() {
+			delete(ls.nonHTTPS, scheme)
+			if len(ls.nonHTTPS) == 0 {
+				ls.nonHTTPS = nil
+			}
+		} else {
+			ls.nonHTTPS[scheme] = ps
+		}
+		return
+	}
+}
+
+// covers reports whether ls covers (scheme, port).
+//
+// Precondition: port == arbitraryPort || 0 <= port && port <= math.MaxUint16
+func (ls leaves) covers(scheme string, port int) bool {
+	switch scheme {
+	case schemeHTTPS:
+		return ls.https.covers(port)
+	default:
+		ps, found := ls.nonHTTPS[scheme]
+		return found && ps.covers(port)
 	}
 }
 
@@ -326,47 +418,94 @@ type portSet struct {
 
 // add adds port in ps.
 //
-// Preconditions:
-//   - All calls to ps.add involve distinct port values.
-//   - port == arbitraryPort || 0 <= port && port <= math.MaxUint16
+// Precondition: port == arbitraryPort || 0 <= port && port <= math.MaxUint16
 func (ps *portSet) add(port int) {
-	if ps.v == arbitraryPort { // Nothing to do.
-		return
-	}
-	if port == arbitraryPort {
+	switch {
+	case ps.v == arbitraryPort:
+		// Nothing to do.
+	case port == arbitraryPort:
 		ps.v = arbitraryPort
 		ps.m = nil
-		return
-	}
-	if ps.v == 0 && len(ps.m) == 0 { // Empty set.
+	case ps.v == 0 && len(ps.m) == 0: // Empty set.
 		ps.v = port + 1
-		return
-	}
-	if ps.v != 0 {
+	case ps.v == port+1:
+		// Nothing to do.
+	case ps.v != 0:
 		// Transition from singleton to map-based set.
 		ps.m = make(map[uint16]struct{})
 		ps.m[uint16(ps.v-1)] = struct{}{}
 		ps.v = 0
+		fallthrough
+	default:
+		ps.m[uint16(port)] = struct{}{}
 	}
-	ps.m[uint16(port)] = struct{}{}
 }
 
-// contains reports whether ps contains port (either because port is present,
-// or because ps consists of arbitraryPort).
+// remove deletes port from ps and reports whether ps already covered port
+// (either because port was present and removed, or because ps consists of
+// arbitraryPort).
 //
-// Precondition: 0 <= port && port <= math.MaxUint16
-func (ps portSet) contains(port int) bool {
-	if ps.v == arbitraryPort {
+// Precondition: port == arbitraryPort || 0 <= port && port <= math.MaxUint16
+func (ps *portSet) remove(port int) (covered bool) {
+	switch {
+	case port == arbitraryPort:
+		covered = ps.v == arbitraryPort
+		// Clear the set.
+		*ps = portSet{}
+		return
+	case ps.v == arbitraryPort:
+		// A discrete port cannot be removed from a set covering all ports.
 		return true
+	case ps.v != 0:
+		if ps.v == port+1 {
+			ps.v = 0
+			return true
+		}
+		return false
+	case ps.m == nil:
+		return false
+	default: // map-based set
+		_, found := ps.m[uint16(port)]
+		if !found {
+			return false
+		}
+		delete(ps.m, uint16(port))
+		covered = true
+		if len(ps.m) == 1 {
+			// Transition from map-based set back to singleton.
+			for p := range ps.m {
+				ps.v = int(p) + 1
+			}
+			ps.m = nil
+		}
+		return
 	}
-	if ps.v != 0 {
-		return ps.v == port+1
-	}
-	_, found := ps.m[uint16(port)]
-	return found
 }
 
-// all returns an iterator over the ports contained in ps.
+// covers reports whether ps covers port (either because port is present, or
+// because ps consists of arbitraryPort).
+//
+// Precondition: port == arbitraryPort || 0 <= port && port <= math.MaxUint16
+func (ps portSet) covers(port int) bool {
+	switch {
+	case ps.v == arbitraryPort:
+		return true
+	case port == arbitraryPort:
+		return false
+	case ps.v != 0:
+		return ps.v == port+1
+	default:
+		_, found := ps.m[uint16(port)]
+		return found
+	}
+}
+
+// isEmpty reports whether ps is empty.
+func (ps portSet) isEmpty() bool {
+	return ps.v == 0 && ps.m == nil
+}
+
+// all returns an iterator over the ports covered by ps.
 func (ps portSet) all() iter.Seq[int] {
 	return func(yield func(int) bool) {
 		switch {

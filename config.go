@@ -483,7 +483,6 @@ func (icfg *internalConfig) validateOriginPatterns(rawPatterns []string) []error
 		return []error{err}
 	}
 	var (
-		ps             []*origins.Pattern
 		allowAnyOrigin bool
 		errs           []error
 	)
@@ -550,11 +549,11 @@ func (icfg *internalConfig) validateOriginPatterns(rawPatterns []string) []error
 			continue
 		}
 		if !allowAnyOrigin {
-			ps = append(ps, &pattern)
+			icfg.tree.Insert(&pattern)
 		}
 	}
-	if !allowAnyOrigin {
-		icfg.tree = origins.NewTree(ps)
+	if allowAnyOrigin {
+		icfg.tree = origins.Tree{}
 	}
 	return errs
 }

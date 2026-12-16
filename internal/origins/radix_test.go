@@ -680,20 +680,292 @@ func TestTree(t *testing.T) {
 				"https://kin",
 				"https://pin",
 			},
+		}, {
+			desc: "discrete port added after arbitrary port",
+			patterns: []string{
+				"https://cat:*",
+				"https://cat",
+			},
+			elems: []string{
+				"https://cat:*",
+			},
+			accepts: []string{
+				"https://cat",
+				"https://cat:1",
+			},
+			rejects: []string{
+				// different scheme
+				"http://cat",
+				"http://cat:1",
+				// truncated host (at the end)
+				"https://ca",
+				// truncated host (at the start)
+				"https://at",
+				// host prepended with rubbish
+				"https://copycat",
+			},
+		}, {
+			desc: "leafless and childless children after pruning",
+			patterns: []string{
+				"https://a.example.com:6060",
+				"https://b.example.com:6060",
+				"https://*.example.com:6060",
+			},
+			elems: []string{
+				"https://*.example.com:6060",
+			},
+			accepts: []string{
+				"https://a.example.com:6060",
+				"https://b.example.com:6060",
+				"https://c.example.com:6060",
+			},
+			rejects: []string{
+				"https://example.com:6060",
+				"https://a.example.com:6061",
+				"https://b.example.com:6061",
+			},
+		}, {
+			desc: "non-leafless child after pruning",
+			patterns: []string{
+				"https://a.example.com:6060",
+				"https://a.example.com:8080",
+				"https://*.example.com:6060",
+			},
+			elems: []string{
+				"https://a.example.com:8080",
+				"https://*.example.com:6060",
+			},
+			accepts: []string{
+				"https://a.example.com:8080",
+				"https://a.example.com:6060",
+				"https://b.example.com:6060",
+			},
+			rejects: []string{
+				"https://a.example.com:6061",
+			},
+		}, {
+			desc: "non-HTTPS child with multiple remaining ports after pruning",
+			patterns: []string{
+				"http://a.kin:6060",
+				"http://a.kin:8080",
+				"http://a.kin:9090",
+				"http://*.kin:6060",
+			},
+			elems: []string{
+				"http://a.kin:8080",
+				"http://a.kin:9090",
+				"http://*.kin:6060",
+			},
+			accepts: []string{
+				"http://a.kin:6060",
+				"http://a.kin:8080",
+				"http://a.kin:9090",
+				"http://b.kin:6060",
+			},
+			rejects: []string{
+				"http://kin:6060",
+				"http://b.kin:8080",
+				"http://b.kin:9090",
+			},
+		}, {
+			desc: "arbitrary port added after discrete ports",
+			patterns: []string{
+				"http://a.kin:6060",
+				"http://a.kin:8080",
+				"http://*.kin:*",
+			},
+			elems: []string{
+				"http://*.kin:*",
+			},
+			accepts: []string{
+				"http://a.kin:6060",
+				"http://a.kin:8080",
+				"http://b.kin:9090",
+			},
+			rejects: []string{
+				"http://kin:6060",
+				"https://a.kin:6060",
+			},
+		}, {
+			desc: "wildcard parent with discrete ports does not subsume wildcard child with arbitrary port",
+			patterns: []string{
+				"https://*.kin:80",
+				"https://*.kin:6060",
+				"https://*.a.kin:*",
+			},
+			elems: []string{
+				"https://*.kin:80",
+				"https://*.kin:6060",
+				"https://*.a.kin:*",
+			},
+			accepts: []string{
+				"https://b.kin:80",
+				"https://b.kin:6060",
+				"https://foo.a.kin",
+			},
+			rejects: []string{
+				"https://b.kin:8080",
+			},
+		}, {
+			desc: "pruning non-HTTPS scheme absent from descendant leaves",
+			patterns: []string{
+				"https://a.kin:8080",
+				"http://*.kin:8080",
+			},
+			elems: []string{
+				"https://a.kin:8080",
+				"http://*.kin:8080",
+			},
+			accepts: []string{
+				"https://a.kin:8080",
+				"http://a.kin:8080",
+				"http://b.kin:8080",
+			},
+			rejects: []string{
+				"http://kin:8080",
+				"https://b.kin:8080",
+			},
+		}, {
+			desc: "pruning discrete port when descendant covers arbitrary port",
+			patterns: []string{
+				"https://*.a.kin:*",
+				"https://*.kin:8080",
+			},
+			elems: []string{
+				"https://*.a.kin:*",
+				"https://*.kin:8080",
+			},
+			accepts: []string{
+				"https://b.kin:8080",
+				"https://b.a.kin",
+				"https://t.a.kin",
+			},
+			rejects: []string{
+				"https://kin:8080",
+				"https://b.kin:9090",
+			},
+		}, {
+			desc: "pruning discrete port when descendant holds a different single discrete port",
+			patterns: []string{
+				"https://a.kin:8080",
+				"https://*.kin:9090",
+			},
+			elems: []string{
+				"https://a.kin:8080",
+				"https://*.kin:9090",
+			},
+			accepts: []string{
+				"https://a.kin:8080",
+				"https://a.kin:9090",
+				"https://b.kin:9090",
+			},
+			rejects: []string{
+				"https://kin:9090",
+				"https://b.kin:8080",
+			},
+		}, {
+			desc: "pruning https port when descendant only has non-HTTPS scheme",
+			patterns: []string{
+				"http://a.kin:8080",
+				"https://*.kin:8080",
+			},
+			elems: []string{
+				"http://a.kin:8080",
+				"https://*.kin:8080",
+			},
+			accepts: []string{
+				"http://a.kin:8080",
+				"https://a.kin:8080",
+				"https://b.kin:8080",
+			},
+			rejects: []string{
+				"https://kin:8080",
+				"http://b.kin:8080",
+			},
+		}, {
+			desc: "pruning discrete port absent from descendant's ports",
+			patterns: []string{
+				"https://a.kin:6060",
+				"https://a.kin:8080",
+				"https://*.kin:9090",
+			},
+			elems: []string{
+				"https://a.kin:6060",
+				"https://a.kin:8080",
+				"https://*.kin:9090",
+			},
+			accepts: []string{
+				"https://a.kin:6060",
+				"https://a.kin:8080",
+				"https://a.kin:9090",
+				"https://b.kin:9090",
+			},
+			rejects: []string{
+				"https://kin:9090",
+				"https://b.kin:6060",
+				"https://b.kin:8080",
+			},
+		}, {
+			desc: "no path compression: leafless child with two children after pruning",
+			patterns: []string{
+				"https://*.sub.kin:6060",
+				"https://deep1.sub.kin:8080",
+				"https://deep2.sub.kin:8080",
+				"https://*.kin:6060",
+			},
+			elems: []string{
+				"https://*.kin:6060",
+				"https://deep1.sub.kin:8080",
+				"https://deep2.sub.kin:8080",
+			},
+			accepts: []string{
+				"https://sub.kin:6060",
+				"https://other.kin:6060",
+				"https://deep1.sub.kin:6060",
+				"https://deep1.sub.kin:8080",
+				"https://deep2.sub.kin:6060",
+				"https://deep2.sub.kin:8080",
+			},
+			rejects: []string{
+				"https://kin:6060",
+				"https://sub.kin:8080",
+				"https://other.kin:8080",
+			},
+		}, {
+			desc: "path compression: leafless child with one child after pruning",
+			patterns: []string{
+				"https://*.sub.kin:6060",
+				"https://deep.sub.kin:8080",
+				"https://*.kin:6060",
+			},
+			elems: []string{
+				"https://*.kin:6060",
+				"https://deep.sub.kin:8080",
+			},
+			accepts: []string{
+				"https://sub.kin:6060",
+				"https://other.kin:6060",
+				"https://deep.sub.kin:6060",
+				"https://deep.sub.kin:8080",
+			},
+			rejects: []string{
+				"https://kin:6060",
+				"https://sub.kin:8080",
+				"https://other.kin:8080",
+			},
 		},
 	}
 	for _, tc := range cases {
 		f := func(t *testing.T) {
 			t.Parallel()
-			var ps []*origins.Pattern
+			var tree origins.Tree
 			for _, raw := range tc.patterns {
 				pattern, err := origins.ParsePattern(raw)
 				if err != nil {
 					t.Fatalf("origins.ParsePattern(%q): got non-nil error; want nil", raw)
 				}
-				ps = append(ps, &pattern)
+				tree.Insert(&pattern)
 			}
-			tree := origins.NewTree(ps)
 			wantEmpty := len(tc.patterns) == 0
 			gotEmpty := tree.IsEmpty()
 			if gotEmpty != wantEmpty {
