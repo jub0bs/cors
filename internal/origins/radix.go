@@ -19,7 +19,7 @@ func (t *Tree) Insert(p *Pattern) {
 	s := strings.TrimPrefix(p.HostPattern, subdomainWildcard)
 	if t.IsEmpty() {
 		t.root = &node{suf: s}
-		t.root.add(p.Scheme, p.Port)
+		t.root.addLeaf(p.Scheme, p.Port)
 		return
 	}
 	n := t.root
@@ -30,7 +30,7 @@ func (t *Tree) Insert(p *Pattern) {
 		switch {
 		case !ok1 && !ok2:
 			// n.suf and s are equal.
-			n.add(p.Scheme, p.Port)
+			n.addLeaf(p.Scheme, p.Port)
 			return
 		case !ok1 && ok2:
 			// n.suf is a strict suffix of s. Examples:
@@ -54,7 +54,7 @@ func (t *Tree) Insert(p *Pattern) {
 				//      pump (child)
 				//
 				child = &node{suf: prefixOfS}
-				child.add(p.Scheme, p.Port)
+				child.addLeaf(p.Scheme, p.Port)
 				n.labels = append(n.labels, label2)
 				n.children = append(n.children, child)
 				return
@@ -84,7 +84,7 @@ func (t *Tree) Insert(p *Pattern) {
 				labels:   []byte{label1},
 				children: []*node{child},
 			}
-			n.add(p.Scheme, p.Port)
+			n.addLeaf(p.Scheme, p.Port)
 			return
 		case ok1 && ok2:
 			// Neither n.suf nor s is a suffix (strict or not) of the other.
@@ -105,7 +105,7 @@ func (t *Tree) Insert(p *Pattern) {
 				leaves:   n.leaves,
 			}
 			child2 := &node{suf: prefixOfS}
-			child2.add(p.Scheme, p.Port)
+			child2.addLeaf(p.Scheme, p.Port)
 			*n = node{
 				suf:      suf,
 				labels:   []byte{label1, label2},
@@ -195,8 +195,8 @@ type node struct {
 	leaves leaves
 }
 
-// add adds the pair (scheme, port) in n.
-func (n *node) add(scheme string, port int) {
+// addLeaf adds the pair (scheme, port) in n.
+func (n *node) addLeaf(scheme string, port int) {
 	n.leaves.add(scheme, port)
 	if n.isWildcardNode() {
 		n.pruneDescendants(scheme, port)
