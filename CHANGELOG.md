@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] (2026-12-18)
+
+### Changed
+
+- **Behavior**: Failed attempts at middleware initialization/reconfiguration
+  now emit fewer duplicate errors.
+- **Performance**: Middleware initialization/reconfiguration is faster and
+  allocates less.
+- **Tests**: minor improvements
+- **Dependencies**: update to golang.org/x/net v0.65.0
+
 ## [1.3.0] (2026-10-28)
 
 ### Changed
@@ -588,6 +599,7 @@ Private-Network Access was never fully implemented by browsers and has been put
 
 ## [0.1.0] (2024-03-23)
 
+[1.4.0]: https://github.com/jub0bs/cors/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/jub0bs/cors/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/jub0bs/cors/compare/v1.1.3...v1.2.0
 [1.1.3]: https://github.com/jub0bs/cors/compare/v1.1.2...v1.1.3
