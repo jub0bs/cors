@@ -42,7 +42,7 @@ func (t *Tree) Insert(p *Pattern) {
 				return
 			}
 			// Look for an edge labeled label2 stemming from n.
-			child := n.edges.find(label2)
+			child := n.find(label2)
 			if child == nil {
 				// No such edge was found.
 				// Create one leading to the new child:
@@ -55,7 +55,8 @@ func (t *Tree) Insert(p *Pattern) {
 				//
 				child = &node{suf: prefixOfS}
 				child.add(p.Scheme, p.Port)
-				n.edges.add(label2, child)
+				n.labels = append(n.labels, label2)
+				n.children = append(n.children, child)
 				return
 			}
 			// Such an edge was found. Follow it and keep searching.
@@ -73,16 +74,15 @@ func (t *Tree) Insert(p *Pattern) {
 			//  kin - a (child)
 			//
 			child := &node{
-				suf:    prefixOfNSuf,
-				edges:  n.edges,
-				leaves: n.leaves,
+				suf:      prefixOfNSuf,
+				labels:   n.labels,
+				children: n.children,
+				leaves:   n.leaves,
 			}
 			*n = node{
-				suf: suf,
-				edges: edges{
-					labels:   []byte{label1},
-					children: []*node{child},
-				},
+				suf:      suf,
+				labels:   []byte{label1},
+				children: []*node{child},
 			}
 			n.add(p.Scheme, p.Port)
 			return
@@ -99,15 +99,18 @@ func (t *Tree) Insert(p *Pattern) {
 			//       pump (child2)
 			//
 			child1 := &node{
-				suf:    prefixOfNSuf,
-				edges:  n.edges,
-				leaves: n.leaves,
+				suf:      prefixOfNSuf,
+				labels:   n.labels,
+				children: n.children,
+				leaves:   n.leaves,
 			}
 			child2 := &node{suf: prefixOfS}
 			child2.add(p.Scheme, p.Port)
-			*n = node{suf: suf}
-			n.edges.add(label1, child1)
-			n.edges.add(label2, child2)
+			*n = node{
+				suf:      suf,
+				labels:   []byte{label1, label2},
+				children: []*node{child1, child2},
+			}
 			return
 		}
 	}
@@ -156,7 +159,7 @@ func (t *Tree) Contains(o *Origin) bool {
 			return true
 		}
 		// Look for an edge labeled label stemming from n.
-		child := n.edges.find(label)
+		child := n.find(label)
 		if child == nil {
 			return false
 		}
@@ -182,8 +185,12 @@ func (t *Tree) Elems() iter.Seq[string] {
 type node struct {
 	// suf is the suffix of this node.
 	suf string
-	// edges represents edges to children of this node.
-	edges edges
+	// labels tag the edges to the children of this node.
+	// This slice is unsorted.
+	labels []byte
+	// children are the children of this node.
+	// This slice parallels labels.
+	children []*node
 	// leaves represents scheme-ports pairs in this node.
 	leaves leaves
 }
@@ -199,10 +206,10 @@ func (n *node) add(scheme string, port int) {
 // pruneDescendants walks down the descendants of n and prunes them of the
 // leaves covered by the (scheme, port) pair.
 func (n *node) pruneDescendants(scheme string, port int) {
-	// Because we possibly shrink n.edges' slice fields by one,
-	// we iterate over the edges backward rather than forward.
-	for i := range slices.Backward(n.edges.labels) {
-		child := n.edges.children[i]
+	// Because we possibly shrink n.labels (and n.children) by one,
+	// we iterate over n.labels backward rather than forward.
+	for i := range slices.Backward(n.labels) {
+		child := n.children[i]
 		covered := child.leaves.remove(scheme, port)
 		// If child is a wildcard node and already covered (scheme, port),
 		// its own descendants were already pruned when that pair was added
@@ -215,39 +222,48 @@ func (n *node) pruneDescendants(scheme string, port int) {
 		if !child.isLeafless() {
 			continue
 		}
-		switch child.edges.len() {
+		switch len(child.labels) {
 		case 0:
-			// Delete the ith edge in es.
-			es := n.edges
-			switch l := es.len(); l {
-			// We have l >= 1 because we're in the middle of an iteration over
-			// n.edges.labels.
+			// Delete the ith edge in n.
+			switch len(n.labels) {
+			// len(n.labels) is positive because we're in the middle of an
+			// iteration over n.labels.
 			case 1:
-				// Simply clear n.edges.
-				n.edges = edges{}
+				n.labels = nil
+				n.children = nil
 			default: // l >= 2
 				// See https://go.dev/wiki/SliceTricks#delete-without-preserving-order.
 				var (
-					last     = l - 1
-					labels   = es.labels
-					children = es.children
+					last     = len(n.labels) - 1
+					labels   = n.labels
+					children = n.children
 				)
 				labels[i] = labels[last]
-				es.labels = labels[:last]
+				n.labels = labels[:last]
 				children[i] = children[last]
-				es.children = children[:last]
+				n.children = children[:last]
 				children[last] = nil // nil out the obsolete element, for GC
-				n.edges = es
 			}
 		case 1:
-			grandChild := child.edges.children[0]
+			// Path compression.
+			grandChild := child.children[0]
 			grandChild.suf += child.suf
-			n.edges.children[i] = grandChild
-			child.edges = edges{}
+			n.children[i] = grandChild
+			child.labels = nil
+			child.children = nil
 		default: // child is leafless but still has two or more children.
 			// Keep it as an internal node.
 		}
 	}
+}
+
+// find returns the child node (if any) associated with label in n.
+func (n *node) find(label byte) *node {
+	i := bytes.IndexByte(n.labels, label)
+	if i < 0 {
+		return nil
+	}
+	return n.children[i]
 }
 
 // covers reports whether n covers the pair (scheme, port).
@@ -288,40 +304,12 @@ func (n *node) elems(suf string, f func(string) bool) bool {
 			return false
 		}
 	}
-	for _, child := range n.edges.children {
+	for _, child := range n.children {
 		if !child.elems(suf, f) {
 			return false
 		}
 	}
 	return true
-}
-
-// edges represent a node's edges to its children.
-// The zero value corresponds to the absence of edges.
-type edges struct {
-	labels   []byte  // unsorted; of length <= 256
-	children []*node // parallels labels
-}
-
-// add inserts the child node for the given label.
-// Precondition: es.labels does not contain label.
-func (es *edges) add(label byte, child *node) {
-	es.labels = append(es.labels, label)
-	es.children = append(es.children, child)
-}
-
-// find returns the child node (if any) associated with label in es.
-func (es *edges) find(label byte) *node {
-	i := bytes.IndexByte(es.labels, label)
-	if i < 0 {
-		return nil
-	}
-	return es.children[i]
-}
-
-// len returns the length of es.
-func (es *edges) len() int {
-	return len(es.labels)
 }
 
 // leaves is a hybrid data structure (optimized for the https scheme) that
