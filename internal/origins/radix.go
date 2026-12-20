@@ -177,7 +177,8 @@ func (t *Tree) Elems() iter.Seq[string] {
 		if t.IsEmpty() {
 			return
 		}
-		t.root.elems("", yield)
+		var scratch [maxPatternLen]byte // reusable stack-allocated array
+		t.root.elems(newPatternBuffer(&scratch), yield)
 	}
 }
 
@@ -282,34 +283,66 @@ func (n *node) isWildcardNode() bool {
 	return strings.HasPrefix(n.suf, string(labelSep))
 }
 
-// elems reports whether f(x) is true for the textual representation
-// (using suf as base suffix) of every element x in n.
-func (n *node) elems(suf string, f func(string) bool) bool {
+// elems reports whether f(x) is true for the string representation x of every
+// Pattern that n conceptually leads to.
+func (n *node) elems(pb patternBuffer, f func(string) bool) bool {
+	pb.prepend(n.suf)
 	var maybeWildcard string
 	if n.isWildcardNode() {
 		maybeWildcard = subdomainWildcard
 	}
-	suf = n.suf + suf
 	for scheme, port := range n.leaves.all() {
-		var s string
-		switch port {
-		case absentPort:
-			s = scheme + schemeHostSep + maybeWildcard + suf
-		case arbitraryPort:
-			s = scheme + schemeHostSep + maybeWildcard + suf + string(hostPortSep) + portWildcard
-		default:
-			s = scheme + schemeHostSep + maybeWildcard + suf + string(hostPortSep) + strconv.Itoa(port)
-		}
-		if !f(s) {
+		pb := pb // Each leaf needs to operate on its own copy of pb.
+		pb.prepend(maybeWildcard)
+		pb.prepend(schemeHostSep)
+		pb.prepend(scheme)
+		if !f(pb.stringWithPort(port)) {
 			return false
 		}
 	}
 	for _, child := range n.children {
-		if !child.elems(suf, f) {
+		if !child.elems(pb, f) {
 			return false
 		}
 	}
 	return true
+}
+
+// patternBuffer is a specialized buffer for incrementally building the string
+// representation of a Pattern without incurring too many allocations.
+type patternBuffer struct {
+	b     *[maxPatternLen]byte
+	start uint
+	end   uint
+}
+
+// Precondition: scratch is non-nil.
+func newPatternBuffer(scratch *[maxPatternLen]byte) patternBuffer {
+	const slack = uint(len(string(hostPortSep))) + uint(maxPortLen) // len(":65355")
+	return patternBuffer{
+		b:     scratch,
+		start: uint(maxPatternLen) - slack,
+		end:   uint(maxPatternLen) - slack,
+	}
+}
+
+// Precondition: pb.start >= uint(len(s))
+func (pb *patternBuffer) prepend(s string) {
+	pb.start -= uint(len(s))
+	copy(pb.b[pb.start:], s)
+}
+
+func (pb *patternBuffer) stringWithPort(port int) string {
+	b := pb.b[pb.start:pb.end]
+	switch port {
+	case absentPort:
+		// Nothing to do.
+	case arbitraryPort:
+		b = append(b, string(hostPortSep)+portWildcard...)
+	default:
+		b = strconv.AppendInt(append(b, hostPortSep), int64(port), 10)
+	}
+	return string(b)
 }
 
 // leaves is a hybrid data structure (optimized for the https scheme) that
