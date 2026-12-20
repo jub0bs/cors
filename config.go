@@ -552,9 +552,6 @@ func (icfg *internalConfig) validateOriginPatterns(rawPatterns []string) []error
 			icfg.tree.Insert(&pattern)
 		}
 	}
-	if allowAnyOrigin {
-		icfg.tree = origins.Tree{}
-	}
 	return errs
 }
 
