@@ -318,11 +318,11 @@ type patternBuffer struct {
 
 // Precondition: scratch is non-nil.
 func newPatternBuffer(scratch *[maxPatternLen]byte) patternBuffer {
-	const slack = uint(len(string(hostPortSep))) + uint(maxPortLen) // len(":65355")
+	const slack = uint(len(string(hostPortSep))) + maxPortLen // len(":65355")
 	return patternBuffer{
 		b:     scratch,
-		start: uint(maxPatternLen) - slack,
-		end:   uint(maxPatternLen) - slack,
+		start: maxPatternLen - slack,
+		end:   maxPatternLen - slack,
 	}
 }
 
