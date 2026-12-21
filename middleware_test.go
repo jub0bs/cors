@@ -879,7 +879,7 @@ func TestMiddleware(t *testing.T) {
 					},
 				},
 			},
-		}, {
+		}, { // make sure we don't clobber existing Vary headers
 			desc:       "outer Vary middleware",
 			outerMw:    &varyMiddleware,
 			newHandler: newSpyHandler(200, http.Header{headerVary: {"foo"}}, "bar"),
