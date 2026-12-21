@@ -31,11 +31,11 @@ const (
 	// majority of commonly used schemes.
 	maxSchemeLen = 64
 	// maxPortLen is the maximum length of a port's decimal representation.
-	maxPortLen = len("65535")
+	maxPortLen = uint(len("65535"))
 	// maxHostPortLen is the maximum length of an origin's host-port part.
-	maxHostPortLen = maxHostLen + len(string(hostPortSep)) + maxPortLen
+	maxHostPortLen = maxHostLen + uint(len(string(hostPortSep))) + maxPortLen
 	// maxOriginLen is the maximum length of an origin.
-	maxOriginLen = maxSchemeLen + len(schemeHostSep) + maxHostPortLen
+	maxOriginLen = maxSchemeLen + uint(len(schemeHostSep)) + maxHostPortLen
 	// maxPatternLen is the maximum length of an origin pattern.
 	// It is simply equal to maxOriginLen because *. is a placeholder for at
 	// least two bytes (e.g. "a.").
@@ -80,7 +80,7 @@ func ParsePattern(str string) (p Pattern, err error) {
 
 	// As a defensive measure against maliciously long origin patterns,
 	// let's first check the length of str.
-	if len(str) > maxPatternLen {
+	if uint(len(str)) > maxPatternLen {
 		err = invalidOriginPatternError(str)
 		return
 	}

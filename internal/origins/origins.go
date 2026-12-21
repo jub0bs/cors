@@ -23,8 +23,7 @@ type Origin struct {
 func Parse(str string) (o Origin, ok bool) {
 	// As a defensive measure against maliciously long Origin-header values,
 	// let's first check the length of str.
-	const maxOriginLen = maxSchemeLen + len(schemeHostSep) + maxHostPortLen
-	if len(str) > maxOriginLen {
+	if uint(len(str)) > maxOriginLen {
 		return
 	}
 	var rest string
@@ -80,7 +79,7 @@ func splitHostPort(hostPort string) (host, rawPort string, ok bool) {
 // If it succeeds, it returns the port number and true;
 // otherwise, it returns 0 and false.
 func parsePort(str string) (int, bool) {
-	if len(str) > maxPortLen {
+	if uint(len(str)) > maxPortLen {
 		return 0, false
 	}
 	var port int
