@@ -197,24 +197,6 @@ import (
 //	  DangerouslyTolerateSubdomainsOfPublicSuffixes: true,
 //	}
 //
-// # Credentialed
-//
-// Credentialed, when set, configures a CORS middleware to allow
-// [credentialed access] (e.g. with [cookies])
-// in addition to anonymous access.
-//
-// Note that credentialed access is required only by requests that carry
-// browser-managed credentials
-// (as opposed to client-managed credentials, such as [Bearer tokens]).
-// In practice, if you wish to allow clients to send requests that carry
-// a header of the form
-//
-//	Authorization: Bearer xyz
-//
-// to your server, you can likely leave Credentialed unset;
-// instead, you should simply allow request-header name "Authorization"
-// via the [Config.RequestHeaders] field.
-//
 // # Methods
 //
 // Methods configures a CORS middleware to allow any of the specified
@@ -365,6 +347,24 @@ import (
 //   - Access-Control-Request-Method
 //   - Origin
 //
+// # Credentialed
+//
+// Credentialed, when set, configures a CORS middleware to allow
+// [credentialed access] (e.g. with [cookies])
+// in addition to anonymous access.
+//
+// Note that credentialed access is required only by requests that carry
+// browser-managed credentials
+// (as opposed to client-managed credentials, such as [Bearer tokens]).
+// In practice, if you wish to allow clients to send requests that carry
+// a header of the form
+//
+//	Authorization: Bearer xyz
+//
+// to your server, you can likely leave Credentialed unset;
+// instead, you should simply allow request-header name "Authorization"
+// via the [Config.RequestHeaders] field.
+//
 // # DangerouslyTolerateInsecureOrigins
 //
 // DangerouslyTolerateInsecureOrigins enables you to allow insecure origins
@@ -429,11 +429,11 @@ type Config struct {
 	_ [0]func()
 
 	Origins                                       []string
-	Credentialed                                  bool
 	Methods                                       []string
 	RequestHeaders                                []string
 	MaxAgeInSeconds                               int
 	ResponseHeaders                               []string
+	Credentialed                                  bool
 	DangerouslyTolerateInsecureOrigins            bool
 	DangerouslyTolerateSubdomainsOfPublicSuffixes bool
 }
