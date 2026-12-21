@@ -196,7 +196,8 @@ type node struct {
 	leaves leaves
 }
 
-// addLeaf adds the pair (scheme, port) in n.
+// addLeaf adds the pair (scheme, port) in n and eliminates any redundancy
+// that may appear in n's descendants as a result of this addition.
 func (n *node) addLeaf(scheme string, port int) {
 	n.leaves.add(scheme, port)
 	if n.isWildcardNode() {
@@ -223,8 +224,9 @@ func (n *node) pruneDescendants(scheme string, port int) {
 		if !child.isLeafless() {
 			continue
 		}
+		// child is leafless.
 		switch len(child.labels) {
-		case 0:
+		case 0: // child is childless.
 			// Delete the ith edge in n.
 			switch len(n.labels) {
 			// len(n.labels) is positive because we're in the middle of an
@@ -232,7 +234,7 @@ func (n *node) pruneDescendants(scheme string, port int) {
 			case 1:
 				n.labels = nil
 				n.children = nil
-			default: // l >= 2
+			default: // len(n.labels) >= 2
 				// See https://go.dev/wiki/SliceTricks#delete-without-preserving-order.
 				var (
 					last     = len(n.labels) - 1
@@ -245,14 +247,14 @@ func (n *node) pruneDescendants(scheme string, port int) {
 				n.children = children[:last]
 				children[last] = nil // nil out the obsolete element, for GC
 			}
-		case 1:
-			// Path compression.
+		case 1: // child has a single child.
+			// Fold the latter into the former.
 			grandChild := child.children[0]
 			grandChild.suf += child.suf
 			n.children[i] = grandChild
 			child.labels = nil
 			child.children = nil
-		default: // child is leafless but still has two or more children.
+		default: // child still has two or more children.
 			// Keep it as an internal node.
 		}
 	}
