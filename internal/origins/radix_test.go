@@ -990,6 +990,10 @@ func TestTree(t *testing.T) {
 				}
 			}
 			elems := slices.Collect(tree.Elems())
+			size := tree.Size()
+			if size != len(elems) {
+				t.Errorf("tree.Size(): got %d; want %d", size, len(elems))
+			}
 			// the order is unspecified; sort before asserting equality
 			slices.Sort(elems)
 			slices.Sort(tc.elems)

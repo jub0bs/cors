@@ -894,7 +894,8 @@ func newConfig(icfg *internalConfig) *Config {
 	if icfg.tree.IsEmpty() {
 		cfg.Origins = []string{headers.ValueWildcard}
 	} else {
-		cfg.Origins = slices.Collect(icfg.tree.Elems())
+		s := make([]string, 0, icfg.tree.Size())
+		cfg.Origins = slices.AppendSeq(s, icfg.tree.Elems())
 	}
 
 	// response headers

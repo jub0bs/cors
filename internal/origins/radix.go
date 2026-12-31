@@ -169,6 +169,12 @@ func (t *Tree) Contains(o *Origin) bool {
 	}
 }
 
+// Size returns the smallest number of origin patterns that constitute t.
+// Note that t's size could be derived from t.Elems, but Size is faster.
+func (t *Tree) Size() int {
+	return t.root.size()
+}
+
 // Elems returns an iterator over textual representations of t's elements.
 // The order is unspecified and unstable, in the sense that different calls to
 // t.Elems may yield the elements in a different order.
@@ -270,6 +276,18 @@ func (n *node) find(label byte) *node {
 // covers reports whether n covers the pair (scheme, port).
 func (n *node) covers(scheme string, port int) bool {
 	return n.leaves.covers(scheme, port)
+}
+
+// size returns the sum of the size of n.leaves and the sizes of n's children.
+func (n *node) size() int {
+	if n == nil {
+		return 0
+	}
+	acc := n.leaves.size()
+	for _, child := range n.children {
+		acc += child.size()
+	}
+	return acc
 }
 
 // isLeafless reports whether n has no leaves.
@@ -409,6 +427,15 @@ func (ls leaves) covers(scheme string, port int) bool {
 	}
 }
 
+// size returns the number of (scheme, port) pairs in ls.
+func (ls leaves) size() int {
+	acc := ls.https.size()
+	for _, ps := range ls.nonHTTPS {
+		acc += ps.size()
+	}
+	return acc
+}
+
 // all returns an iterator over the (scheme, port) pairs covered by ls.
 func (ls leaves) all() iter.Seq2[string, int] {
 	return func(yield func(string, int) bool) {
@@ -524,6 +551,14 @@ func (ps portSet) covers(port int) bool {
 // isEmpty reports whether ps is empty.
 func (ps portSet) isEmpty() bool {
 	return ps.v == 0 && ps.m == nil
+}
+
+// size returns the number of ports in ps. arbitraryPort counts as one.
+func (ps portSet) size() int {
+	if ps.v != 0 {
+		return 1
+	}
+	return len(ps.m)
 }
 
 // all returns an iterator over the ports covered by ps.
