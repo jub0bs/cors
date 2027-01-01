@@ -177,7 +177,7 @@ func (t *Tree) Size() int {
 
 // Elems returns an iterator over textual representations of t's elements.
 // The order is unspecified and unstable, in the sense that different calls to
-// t.Elems may yield the elements in a different order.
+// t.Elems may yield the elements in different orders.
 func (t *Tree) Elems() iter.Seq[string] {
 	return func(yield func(string) bool) {
 		if t.IsEmpty() {
